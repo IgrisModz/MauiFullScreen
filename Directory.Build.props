@@ -2,8 +2,9 @@
   <PropertyGroup>
 	  <Nullable>enable</Nullable>
 	  <NoWarn>NETSDK1023</NoWarn>
-	  <NetVersion>net10.0</NetVersion>
-	  <LangVersion>preview</LangVersion>
+		<NetVersion>net10.0</NetVersion>
+		<Net11Version>net11.0</Net11Version>
+		<LangVersion>preview</LangVersion>
 	  <ImplicitUsings>enable</ImplicitUsings>
 	  <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
 	  <ProduceReferenceAssembly>true</ProduceReferenceAssembly>
@@ -16,8 +17,9 @@
     
 		<!-- MAUI Specific -->
 		<MauiXamlInflator>SourceGen</MauiXamlInflator>
-		<MauiVersion>10.0.60</MauiVersion>
-		<MauiPackageVersion>10.0.60</MauiPackageVersion>
+		<MauiVersion  Condition="'$(TargetFramework)' != '$(Net11Version)'">10.0.110</MauiVersion>
+		<MauiVersion Condition="'$(TargetFramework)' == '$(Net11Version)' Or $(TargetFramework.StartsWith('$(Net11Version)-'))">11.0.10</MauiVersion>
+		<MauiPackageVersion>$(MauiVersion)</MauiPackageVersion>
 		<MauiStrictXamlCompilation>true</MauiStrictXamlCompilation>
 	  <SkipValidateMauiImplicitPackageReferences>true</SkipValidateMauiImplicitPackageReferences>
 	  <MauiEnableXamlCBindingWithSourceCompilation>true</MauiEnableXamlCBindingWithSourceCompilation>

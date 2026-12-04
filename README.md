@@ -92,7 +92,7 @@ void OnNavigationBarVisibilityClicked(object? sender, EventArgs e)
 
 ## Compatibility
 
-This project targets **.NET 10** and is designed to work on the platforms supported by .NET MAUI (Android, iOS, Windows, MacCatalyst). Platform-specific implementations (such as on Android) automatically handle screen notches and the hiding of system bars.
+The library targets **.NET 10 and .NET 11** on the platforms supported by .NET MAUI (Android, iOS, Windows, MacCatalyst). Building it requires the .NET 11 SDK and MAUI workload; the sample and tests currently target .NET 10. The minimum Android version is API 21 for the .NET 10 target and API 24 for the .NET 11 target, as required by the .NET 11 Android workload. Android-specific implementations select the appropriate system-bar and display-cutout APIs at runtime.
 
 > **Note regarding iOS and MacCatalyst:** 
 > These platforms have not been tested. Developing, building, and testing applications for Apple platforms strictly requires Apple-branded hardware (a Mac) according to Apple's End User License Agreement (EULA). Since I do not currently possess the appropriate legal Apple hardware, these platforms remain untested. Contributions, bug reports, and pull requests from developers with macOS environments are highly appreciated!
