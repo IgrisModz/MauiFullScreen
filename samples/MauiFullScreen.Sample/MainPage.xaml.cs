@@ -2,7 +2,9 @@
 
 public partial class MainPage : ContentPage
 {
+#if ANDROID
 	bool statusBarHidden, navigationBarHidden;
+#endif
 
 	public MainPage()
 	{
@@ -10,7 +12,22 @@ public partial class MainPage : ContentPage
 
 		SafeAreaEdges = SafeAreaEdges.Default;
 		MainRoot.SafeAreaEdges = SafeAreaEdges.Default;
-		FullScreenBtn.Text = $"FullScreen {(FullScreenHelper.IsFullscreen ? "[On]" : "[Off]")}";
+		Loaded += (_, _) =>
+		{
+			if (Window is { } window)
+			{
+				var isFullScreen = window.IsFullScreen();
+				FullScreenBtn.Text = $"FullScreen {(isFullScreen ? "[On]" : "[Off]")}";
+#if ANDROID
+				StatusBarBtn.IsEnabled = !isFullScreen;
+				NavigationBarBtn.IsEnabled = !isFullScreen;
+#elif WINDOWS
+				MaximizeBtn.IsEnabled = !isFullScreen;
+				MinimizeBtn.IsEnabled = !isFullScreen;
+				RestoreBtn.IsEnabled = !isFullScreen;
+#endif
+			}
+		};
 
 #if WINDOWS
 		static Button? CreateButton(string text)
@@ -67,56 +84,80 @@ public partial class MainPage : ContentPage
 		};
 
 		MainRefreshView.Refreshing += (_, _) => MainWebView.Reload();
+#if ANDROID
 		StatusBarBtn.Clicked += OnStatusBarVisibilityClicked;
 		NavigationBarBtn.Clicked += OnNavigationBarVisibilityClicked;
+#elif WINDOWS
+		MaximizeBtn.Clicked += (_, _) => Window?.Maximize();
+		MinimizeBtn.Clicked += (_, _) => Window?.Minimize();
+		RestoreBtn.Clicked += (_, _) => Window?.Restore();
+#endif
 		FullScreenBtn.Clicked += OnFullScreenClicked;
 	}
 
+#if ANDROID
 	void OnStatusBarVisibilityClicked(object? sender, EventArgs e)
 	{
-		statusBarHidden = !statusBarHidden;
+		if (Window is not { } window)
+		{
+			return;
+		}
 		if (statusBarHidden)
 		{
-			Window?.HideStatusBar();
+			window.ShowStatusBar();
 		}
 		else
 		{
-			Window?.ShowStatusBar();
+			window.HideStatusBar();
 		}
 
-		SafeAreaEdges = MainRoot.SafeAreaEdges = statusBarHidden
-			? SafeAreaEdges.None
-			: SafeAreaEdges.Default;
+		statusBarHidden = !statusBarHidden;
+		FullScreenBtn.IsEnabled = !statusBarHidden && !navigationBarHidden;
 		StatusBarBtn.Text = statusBarHidden ? "Status Bar [Hidden]" : "Status Bar [Visible]";
 	}
 
 	void OnNavigationBarVisibilityClicked(object? sender, EventArgs e)
 	{
-		navigationBarHidden = !navigationBarHidden;
+		if (Window is not { } window)
+		{
+			return;
+		}
 		if (navigationBarHidden)
 		{
-			Window?.HideNavigationBar();
+			window.ShowNavigationBar();
 		}
 		else
 		{
-			Window?.ShowNavigationBar();
+			window.HideNavigationBar();
 		}
 
+		navigationBarHidden = !navigationBarHidden;
+		FullScreenBtn.IsEnabled = !statusBarHidden && !navigationBarHidden;
 		NavigationBarBtn.Text = navigationBarHidden ? "Navigation Bar [Hidden]" : "Navigation Bar [Visible]";
 	}
+#endif
 
 	void OnFullScreenClicked(object? sender, EventArgs e)
 	{
-		var enable = !FullScreenHelper.IsFullscreen;
+		if (Window is not { } window)
+		{
+			return;
+		}
 
-		SafeAreaEdges = MainRoot.SafeAreaEdges = enable
+		window.ToggleFullScreen();
+		var isFullScreen = window.IsFullScreen();
+		SafeAreaEdges = MainRoot.SafeAreaEdges = isFullScreen
 			? SafeAreaEdges.None
 			: SafeAreaEdges.Default;
-
-		// Window?.ToggleFullScreen();
-		Window?.SetFullScreen(enable);
-
-		FullScreenBtn.Text = enable ? "FullScreen [On]" : "FullScreen [Off]";
+#if ANDROID
+		StatusBarBtn.IsEnabled = !isFullScreen;
+		NavigationBarBtn.IsEnabled = !isFullScreen;
+#elif WINDOWS
+		MaximizeBtn.IsEnabled = !isFullScreen;
+		MinimizeBtn.IsEnabled = !isFullScreen;
+		RestoreBtn.IsEnabled = !isFullScreen;
+#endif
+		FullScreenBtn.Text = isFullScreen ? "FullScreen [On]" : "FullScreen [Off]";
 	}
 
 	protected override bool OnBackButtonPressed()

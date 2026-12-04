@@ -1,5 +1,5 @@
+using System.Runtime.CompilerServices;
 using Android.App;
-using Android.Util;
 using Android.Views;
 using AndroidX.Core.View;
 using View = Android.Views.View;
@@ -9,13 +9,43 @@ namespace MauiFullScreen;
 
 public static partial class FullScreenHelper
 {
-	static int defaultSystemUiVisibility;
-	static bool wasSystemBarVisible;
+	sealed class AndroidWindowState
+	{
+		public int DefaultSystemUiVisibility;
+		public bool WasSystemBarVisible;
+		public View? StatusBarOverlay;
+		public View? NavigationBarOverlay;
+		public Android.Views.Window? NativeWindow;
+		public bool StatusBarHidden;
+		public bool NavigationBarHidden;
+		public int? PreviousSystemBarsBehavior;
+		public int Generation;
+	}
 
-	// Lists to manage multiple overlays (CommunityToolkit.Maui bug: StatusBar has no tag, so multiple overlays can be created)
-	// static readonly List<View> statusBarOverlays = [];
-	static View? statusBarOverlay;
-	static View? navigationBarOverlay;
+	static readonly ConditionalWeakTable<Window, AndroidWindowState> androidWindowStates = [];
+
+	internal static bool GetAndroidFullScreen(Window window)
+	{
+		if (Android.OS.Looper.MyLooper() != Android.OS.Looper.MainLooper)
+		{
+			throw new InvalidOperationException("Full-screen state must be accessed on the UI thread.");
+		}
+
+		var nativeWindow = (window.Handler?.PlatformView as Activity)?.Window
+			?? throw new InvalidOperationException("The window must have a native handler before querying full-screen state.");
+		if (androidWindowStates.TryGetValue(window, out var state) && state.NativeWindow is not null && state.NativeWindow != nativeWindow)
+		{
+			state.Generation++;
+			state.NativeWindow = null;
+			state.StatusBarOverlay = null;
+			state.NavigationBarOverlay = null;
+			state.StatusBarHidden = false;
+			state.NavigationBarHidden = false;
+			state.PreviousSystemBarsBehavior = null;
+			SetTrackedFullScreen(window, false);
+		}
+		return GetTrackedFullScreen(window);
+	}
 
 	/// <summary>
 	/// Enables full-screen mode for the specified window, hiding system UI elements to provide an immersive experience.
@@ -27,34 +57,55 @@ public static partial class FullScreenHelper
 	/// <param name="window">The window on which to enable full-screen mode. Must not be null.</param>
 	public static void EnableFullScreen(this Window window)
 	{
-		if (IsFullscreen)
+		ArgumentNullException.ThrowIfNull(window);
+		if (Android.OS.Looper.MyLooper() != Android.OS.Looper.MainLooper)
+		{
+			throw new InvalidOperationException("Full-screen operations must run on the UI thread.");
+		}
+
+		if (GetAndroidFullScreen(window))
 		{
 			return;
 		}
 
-		RunOnUiThread(() =>
+		var currentWindow = (window.Handler?.PlatformView as Activity)?.Window;
+		if (currentWindow is not { DecorView: { IsAttachedToWindow: true } decorView } aWindow)
 		{
-			var currentWindow = (window.Handler?.PlatformView as Activity)?.Window ?? Platform.CurrentActivity?.Window;
-			if (currentWindow is not { DecorView: { IsAttachedToWindow: true } decorView } aWindow)
+			throw new InvalidOperationException("The window must have an attached native handler before entering full screen.");
+		}
+		if (OperatingSystem.IsAndroidVersionAtLeast(30) && decorView.RootWindowInsets is null)
+		{
+			throw new InvalidOperationException("Window insets are not available yet.");
+		}
+
+		var state = androidWindowStates.GetOrCreateValue(window);
+		if (state.StatusBarHidden || state.NavigationBarHidden)
+		{
+			throw new InvalidOperationException("Show the individually hidden system bars before entering full screen.");
+		}
+
+		if (OperatingSystem.IsAndroidVersionAtLeast(28))
+		{
+			aWindow.Attributes?.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
+		}
+
+		ApplyHide(aWindow, decorView, state, true);
+
+		state.NativeWindow = aWindow;
+		SetTrackedFullScreen(window, true);
+		var generation = ++state.Generation;
+		// Delayed calls to work around aggressive OEMs (MIUI, etc.)
+		foreach (var delay in (int[])[150, 500, 1000])
+		{
+			decorView.PostDelayed(() =>
 			{
-				return;
-			}
-
-			if (OperatingSystem.IsAndroidVersionAtLeast(28))
-			{
-				aWindow.Attributes?.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
-			}
-
-			ApplyHide(aWindow, decorView);
-
-			// Delayed calls to work around aggressive OEMs (MIUI, etc.)
-			foreach (var delay in (int[])[150, 500, 1000])
-			{
-				decorView.PostDelayed(() => ApplyHide(aWindow, decorView), delay);
-			}
-
-			IsFullscreen = true;
-		});
+				if (state.Generation == generation && decorView.IsAttachedToWindow
+					&& (window.Handler?.PlatformView as Activity)?.Window == aWindow && GetTrackedFullScreen(window))
+				{
+					ApplyHide(aWindow, decorView, state, false);
+				}
+			}, delay);
+		}
 	}
 
 	/// <summary>
@@ -65,194 +116,96 @@ public static partial class FullScreenHelper
 	/// <param name="window">The window instance for which to disable full-screen mode. Cannot be null.</param>
 	public static void DisableFullScreen(this Window window)
 	{
-		if (!IsFullscreen)
+		ArgumentNullException.ThrowIfNull(window);
+		if (Android.OS.Looper.MyLooper() != Android.OS.Looper.MainLooper)
+		{
+			throw new InvalidOperationException("Full-screen operations must run on the UI thread.");
+		}
+
+		if (!GetAndroidFullScreen(window))
 		{
 			return;
 		}
 
-		RunOnUiThread(() =>
+		var currentWindow = (window.Handler?.PlatformView as Activity)?.Window;
+		if (currentWindow is not { DecorView: { IsAttachedToWindow: true } decorView } aWindow)
 		{
-			var currentWindow = (window.Handler?.PlatformView as Activity)?.Window ?? Platform.CurrentActivity?.Window;
-			if (currentWindow is not { DecorView: { IsAttachedToWindow: true } decorView } aWindow)
-			{
-				return;
-			}
+			throw new InvalidOperationException("The window must have an attached native handler before exiting full screen.");
+		}
 
-			RestoreSystemBars(aWindow, decorView);
-			IsFullscreen = false;
-		});
+		var state = androidWindowStates.GetOrCreateValue(window);
+		state.Generation++;
+		RestoreSystemBars(aWindow, decorView, state);
+		SetTrackedFullScreen(window, false);
 	}
 
-	/// <summary>
-	/// Hides the status bar.
-	/// </summary>
-	public static void HideStatusBar(this Window window)
+	internal static void SetSystemBarVisibility(Window window, bool statusBar, bool visible)
 	{
-		RunOnUiThread(() =>
+		ArgumentNullException.ThrowIfNull(window);
+		if (GetAndroidFullScreen(window))
 		{
-			var currentWindow = (window.Handler?.PlatformView as Activity)?.Window ?? Platform.CurrentActivity?.Window;
-			if (currentWindow is not { DecorView: { IsAttachedToWindow: true } decorView } aWindow)
+			throw new InvalidOperationException("Exit full screen before changing an individual system bar.");
+		}
+
+		var currentWindow = (window.Handler?.PlatformView as Activity)?.Window;
+		if (currentWindow is not { DecorView: { IsAttachedToWindow: true } decorView } aWindow)
+		{
+			throw new InvalidOperationException("The window must have an attached native handler before changing system bars.");
+		}
+
+		var controller = WindowCompat.GetInsetsController(aWindow, decorView)
+			?? throw new InvalidOperationException("The window insets controller is unavailable.");
+		var state = androidWindowStates.GetOrCreateValue(window);
+		state.NativeWindow = aWindow;
+		var barType = statusBar ? WindowInsetsCompat.Type.StatusBars() : WindowInsetsCompat.Type.NavigationBars();
+		if (visible)
+		{
+			controller.Show(barType);
+		}
+		else
+		{
+			state.PreviousSystemBarsBehavior ??= controller.SystemBarsBehavior;
+			controller.Hide(barType);
+			controller.SystemBarsBehavior = WindowInsetsControllerCompat.BehaviorShowTransientBarsBySwipe;
+		}
+
+		if (OperatingSystem.IsAndroidVersionAtLeast(35))
+		{
+			var overlay = statusBar ? state.StatusBarOverlay : state.NavigationBarOverlay;
+			if (!visible)
 			{
-				return;
+				overlay = ((ViewGroup)decorView).FindViewWithTag(statusBar ? "StatusBarOverlay" : "NavigationBarOverlay");
 			}
-
-			if (OperatingSystem.IsAndroidVersionAtLeast(28))
+			if (overlay is not null)
 			{
-				aWindow.Attributes?.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
+				overlay.Visibility = visible ? ViewStates.Visible : ViewStates.Gone;
 			}
-
-			var controller = WindowCompat.GetInsetsController(aWindow, decorView);
-
-			if (OperatingSystem.IsAndroidVersionAtLeast(35))
+			if (statusBar)
 			{
-				var decorGroup = (ViewGroup)decorView;
-				if ((statusBarOverlay = decorGroup.FindViewWithTag("StatusBarOverlay")) is not null)
-				{
-					statusBarOverlay.Visibility = ViewStates.Gone;
-				}
-
-				aWindow.ClearFlags(WindowManagerFlags.DrawsSystemBarBackgrounds);
-			}
-
-			WindowCompat.SetDecorFitsSystemWindows(aWindow, false);
-
-			if (OperatingSystem.IsAndroidVersionAtLeast(30))
-			{
-				aWindow.AddFlags(WindowManagerFlags.Fullscreen | WindowManagerFlags.LayoutNoLimits);
-				aWindow.ClearFlags(WindowManagerFlags.ForceNotFullscreen);
-				controller?.Hide(WindowInsetsCompat.Type.StatusBars());
-				controller?.SystemBarsBehavior = WindowInsetsControllerCompat.BehaviorShowTransientBarsBySwipe;
+				state.StatusBarOverlay = visible ? null : overlay;
 			}
 			else
 			{
-				decorView.SystemUiFlags |= SystemUiFlags.LayoutStable | SystemUiFlags.LayoutFullscreen | SystemUiFlags.Fullscreen | SystemUiFlags.ImmersiveSticky;
-				aWindow.AddFlags(WindowManagerFlags.Fullscreen);
+				state.NavigationBarOverlay = visible ? null : overlay;
 			}
-		});
-	}
+		}
 
-	/// <summary>
-	/// Shows the status bar.
-	/// </summary>
-	public static void ShowStatusBar(this Window window)
-	{
-		RunOnUiThread(() =>
+		if (statusBar)
 		{
-			var currentWindow = (window.Handler?.PlatformView as Activity)?.Window ?? Platform.CurrentActivity?.Window;
-			if (currentWindow is not { DecorView: { IsAttachedToWindow: true } decorView } aWindow)
-			{
-				return;
-			}
-
-			var controller = WindowCompat.GetInsetsController(aWindow, decorView);
-
-			if (OperatingSystem.IsAndroidVersionAtLeast(35))
-			{
-				if (statusBarOverlay is not null)
-				{
-					statusBarOverlay.Visibility = ViewStates.Visible;
-					statusBarOverlay = null;
-				}
-			}
-
-			if (OperatingSystem.IsAndroidVersionAtLeast(30))
-			{
-				controller?.Show(WindowInsetsCompat.Type.StatusBars());
-			}
-			else
-			{
-				decorView.SystemUiFlags &= ~(SystemUiFlags.Fullscreen | SystemUiFlags.LayoutFullscreen);
-				aWindow.ClearFlags(WindowManagerFlags.Fullscreen);
-			}
-		});
-	}
-
-	/// <summary>
-	/// Hides the navigation bar.
-	/// </summary>
-	public static void HideNavigationBar(this Window window)
-	{
-		RunOnUiThread(() =>
+			state.StatusBarHidden = !visible;
+		}
+		else
 		{
-			var currentWindow = (window.Handler?.PlatformView as Activity)?.Window ?? Platform.CurrentActivity?.Window;
-			if (currentWindow is not { DecorView: { IsAttachedToWindow: true } decorView } aWindow)
-			{
-				return;
-			}
-
-			if (OperatingSystem.IsAndroidVersionAtLeast(28))
-			{
-				if (aWindow.Attributes != null)
-				{
-					aWindow.Attributes.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
-				}
-			}
-
-			var controller = WindowCompat.GetInsetsController(aWindow, decorView);
-
-			if (OperatingSystem.IsAndroidVersionAtLeast(35))
-			{
-				var decorGroup = (ViewGroup)decorView;
-				if ((navigationBarOverlay = decorGroup.FindViewWithTag("NavigationBarOverlay")) is not null)
-				{
-					navigationBarOverlay.Visibility = ViewStates.Gone;
-				}
-				aWindow.ClearFlags(WindowManagerFlags.DrawsSystemBarBackgrounds);
-			}
-
-			WindowCompat.SetDecorFitsSystemWindows(aWindow, false);
-
-			if (OperatingSystem.IsAndroidVersionAtLeast(30))
-			{
-				controller?.Hide(WindowInsetsCompat.Type.NavigationBars());
-				if (controller != null)
-				{
-					controller.SystemBarsBehavior = WindowInsetsControllerCompat.BehaviorShowTransientBarsBySwipe;
-				}
-			}
-			else
-			{
-				decorView.SystemUiFlags |= SystemUiFlags.LayoutStable | SystemUiFlags.LayoutHideNavigation | SystemUiFlags.HideNavigation | SystemUiFlags.ImmersiveSticky;
-			}
-		});
-	}
-
-	/// <summary>
-	/// Shows the navigation bar.
-	/// </summary>
-	public static void ShowNavigationBar(this Window window)
-	{
-		RunOnUiThread(() =>
+			state.NavigationBarHidden = !visible;
+		}
+		if (!state.StatusBarHidden && !state.NavigationBarHidden && state.PreviousSystemBarsBehavior is { } behavior)
 		{
-			var currentWindow = (window.Handler?.PlatformView as Activity)?.Window ?? Platform.CurrentActivity?.Window;
-			if (currentWindow is not { DecorView: { IsAttachedToWindow: true } decorView } aWindow)
-			{
-				return;
-			}
-
-			var controller = WindowCompat.GetInsetsController(aWindow, decorView);
-
-			if (OperatingSystem.IsAndroidVersionAtLeast(35))
-			{
-				if (navigationBarOverlay is not null)
-				{
-					navigationBarOverlay.Visibility = ViewStates.Visible;
-					navigationBarOverlay = null;
-				}
-			}
-
-			if (OperatingSystem.IsAndroidVersionAtLeast(30))
-			{
-				controller?.Show(WindowInsetsCompat.Type.NavigationBars());
-			}
-			else
-			{
-				decorView.SystemUiFlags &= ~(SystemUiFlags.HideNavigation | SystemUiFlags.LayoutHideNavigation);
-			}
-		});
+			controller.SystemBarsBehavior = behavior;
+			state.PreviousSystemBarsBehavior = null;
+		}
 	}
 
-	static void ApplyHide(Android.Views.Window window, View decorView)
+	static void ApplyHide(Android.Views.Window window, View decorView, AndroidWindowState state, bool capture)
 	{
 		var controller = WindowCompat.GetInsetsController(window, decorView);
 		var barTypes = WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.NavigationBars();
@@ -272,14 +225,16 @@ public static partial class FullScreenHelper
 			//	}
 			//}
 
-			if ((statusBarOverlay = decorGroup.FindViewWithTag("StatusBarOverlay")) is not null)
+			if (decorGroup.FindViewWithTag("StatusBarOverlay") is { } statusOverlay)
 			{
-				statusBarOverlay.Visibility = ViewStates.Gone;
+				state.StatusBarOverlay = statusOverlay;
+				statusOverlay.Visibility = ViewStates.Gone;
 			}
 
-			if ((navigationBarOverlay = decorGroup.FindViewWithTag("NavigationBarOverlay")) is not null)
+			if (decorGroup.FindViewWithTag("NavigationBarOverlay") is { } navigationOverlay)
 			{
-				navigationBarOverlay.Visibility = ViewStates.Gone;
+				state.NavigationBarOverlay = navigationOverlay;
+				navigationOverlay.Visibility = ViewStates.Gone;
 			}
 
 			window.ClearFlags(WindowManagerFlags.DrawsSystemBarBackgrounds);
@@ -294,15 +249,21 @@ public static partial class FullScreenHelper
 				return;
 			}
 
-			wasSystemBarVisible = insets.IsVisible(WindowInsetsCompat.Type.NavigationBars()) || insets.IsVisible(WindowInsetsCompat.Type.StatusBars());
-			if (wasSystemBarVisible)
+			if (capture)
+			{
+				state.WasSystemBarVisible = insets.IsVisible(WindowInsetsCompat.Type.NavigationBars()) || insets.IsVisible(WindowInsetsCompat.Type.StatusBars());
+			}
+			if (state.WasSystemBarVisible)
 			{
 				window.InsetsController?.Hide(WindowInsets.Type.SystemBars());
 			}
 		}
 		else
 		{
-			defaultSystemUiVisibility = (int)decorView.SystemUiFlags;
+			if (capture)
+			{
+				state.DefaultSystemUiVisibility = (int)decorView.SystemUiFlags;
+			}
 			decorView.SystemUiFlags = SystemUiFlags.LayoutStable | SystemUiFlags.LayoutHideNavigation
 				| SystemUiFlags.LayoutFullscreen | SystemUiFlags.HideNavigation
 				| SystemUiFlags.Fullscreen | SystemUiFlags.ImmersiveSticky;
@@ -314,7 +275,7 @@ public static partial class FullScreenHelper
 		controller?.SystemBarsBehavior = WindowInsetsControllerCompat.BehaviorShowTransientBarsBySwipe;
 	}
 
-	static void RestoreSystemBars(Android.Views.Window window, View decorView)
+	static void RestoreSystemBars(Android.Views.Window window, View decorView, AndroidWindowState state)
 	{
 		var controller = WindowCompat.GetInsetsController(window, decorView);
 		var barTypes = WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.NavigationBars();
@@ -332,23 +293,23 @@ public static partial class FullScreenHelper
 
 			//statusBarOverlays.Clear();
 
-			statusBarOverlay?.Visibility = ViewStates.Visible;
-			statusBarOverlay = null;
+			state.StatusBarOverlay?.Visibility = ViewStates.Visible;
+			state.StatusBarOverlay = null;
 
-			navigationBarOverlay?.Visibility = ViewStates.Visible;
-			navigationBarOverlay = null;
+			state.NavigationBarOverlay?.Visibility = ViewStates.Visible;
+			state.NavigationBarOverlay = null;
 		}
 
 		if (OperatingSystem.IsAndroidVersionAtLeast(30))
 		{
-			if (wasSystemBarVisible)
+			if (state.WasSystemBarVisible)
 			{
 				window.InsetsController?.Show(WindowInsets.Type.SystemBars());
 			}
 		}
 		else
 		{
-			decorView.SystemUiFlags = (SystemUiFlags)defaultSystemUiVisibility;
+			decorView.SystemUiFlags = (SystemUiFlags)state.DefaultSystemUiVisibility;
 		}
 
 		controller?.Show(barTypes);
@@ -366,12 +327,6 @@ public static partial class FullScreenHelper
 	}
 
 	#region Helpers
-
-	static void RunOnUiThread(Action action) => Platform.CurrentActivity?.RunOnUiThread(() =>
-	{
-		try { action(); }
-		catch (Exception ex) { Log.Error("FullscreenService", ex.Message); }
-	});
 
 	///// <summary>
 	///// Finds ALL StatusBarOverlays from CommunityToolkit.Maui.

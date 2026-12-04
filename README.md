@@ -6,17 +6,21 @@ MauiFullScreen is a simple and efficient .NET MAUI library to manage full-screen
 
 - **Enable / Disable**: Change the full-screen state on the fly.
 - **Toggle**: Switch between full-screen and windowed mode.
-- **State Tracking**: Easily check if the application is currently in full-screen mode.
+- **State Tracking**: Check full-screen state for an individual window.
 
-The methods directly extend the `Microsoft.Maui.Controls.Window` object.
+The methods directly extend the `Microsoft.Maui.Controls.Window` object. Invoke full-screen operations on the UI thread after the native window is ready. `window.IsFullScreen()` reads the native presenter on Windows and the native state on Mac Catalyst (or the requested state during a transition). On Android and iOS, it reports the state last applied by this helper, not external system changes. The old global `FullScreenHelper.IsFullScreen` property is obsolete and reports only the last state set or observed by the helper.
+
+On Windows, full-screen mode uses the native `FullScreenPresenter`, which hides the window chrome and taskbar. Exiting full screen restores the previous presenter and its window state; if no presenter was saved by this helper, it applies the default presenter. The window must have a native handler before these methods are called.
+
+On Android, the tracked state is reset when the native activity window is recreated; enable full screen again after the new window is ready. On Mac Catalyst, only a single key MAUI window is supported, and the AppKit main window must also be key. A conflicting request during a full-screen transition throws; if AppKit does not report completion, further changes remain blocked. The mapping between the MAUI and AppKit windows is an assumption and must be validated on macOS.
 
 ## Basic Usage
 
 ```csharp
 using MauiFullScreen;
 
-// Check the current state
-bool isFull = FullScreenHelper.IsFullscreen;
+// Check this window's current state once its native handler is ready
+bool isFull = Window?.IsFullScreen() ?? false;
 
 // Enable full-screen mode
 Window?.EnableFullScreen();
@@ -28,21 +32,31 @@ Window?.DisableFullScreen();
 Window?.ToggleFullScreen();
 
 // Set the full-screen state directly
-// (enable only if not already in the desired state)
 Window?.SetFullScreen(isFull);
-
-// Hide the status bar (Android)
-Window?.HideStatusBar();
-
-// Show the status bar (Android)
-Window?.ShowStatusBar();
-
-// Hide the navigation bar (Android)
-Window?.HideNavigationBar();
-
-// Show the navigation bar (Android)
-Window?.ShowNavigationBar();
 ```
+
+## Platform-specific commands
+
+These extension methods are available only when compiling for their platform. Call them on the UI thread after the window's native handler is ready.
+
+```csharp
+#if WINDOWS
+Window?.Maximize();
+Window?.Minimize();
+Window?.Restore();
+#endif
+
+#if ANDROID
+Window?.HideStatusBar();
+Window?.ShowStatusBar();
+Window?.HideNavigationBar();
+Window?.ShowNavigationBar();
+#endif
+```
+
+On Windows, these commands require an `OverlappedPresenter`. They throw `InvalidOperationException` for a full-screen or compact-overlay presenter; exit that mode explicitly first. `Restore` restores a minimized or maximized window and does not exit full screen.
+
+On Android, individual bar commands do not change `IsFullScreen()`. They throw while full screen is active, and entering full screen throws if a bar has been individually hidden by this helper. Show the bars before entering full screen, and exit full screen before changing a bar. The helper tracks these individual requests per native window, not external system changes; Android may also reveal hidden bars temporarily via gestures. The window must be attached and the insets controller available. These APIs no longer exist on other platforms; wrap existing calls in `#if ANDROID`. Direct static calls such as `FullScreenHelper.HideStatusBar(window)` must be changed to `AndroidSystemBarExtensions.HideStatusBar(window)` or `window.HideStatusBar()`.
 
 ## Integration Example (MauiFullScreen.Sample)
 
@@ -51,43 +65,17 @@ The following example shows how to integrate the state change with a button and 
 ```csharp
 void OnFullScreenClicked(object? sender, EventArgs e)
 {
-	var enable = !FullScreenHelper.IsFullscreen;
+	if (Window is not { } window)
+		return;
 
-	SafeAreaEdges = MainRoot.SafeAreaEdges = enable
-        ? SafeAreaEdges.None
-        : SafeAreaEdges.Default;
-
-	// Window?.ToggleFullScreen();
-	Window?.SetFullScreen(enable);
-
-	FullScreenBtn.Text = enable ? "FullScreen [On]" : "FullScreen [Off]";
+	window.ToggleFullScreen();
+	bool isFullScreen = window.IsFullScreen();
+	SafeAreaEdges = MainRoot.SafeAreaEdges = isFullScreen
+		? SafeAreaEdges.None
+		: SafeAreaEdges.Default;
+	FullScreenBtn.Text = isFullScreen ? "FullScreen [On]" : "FullScreen [Off]";
 }
 
-bool statusBarHidden = false, navigationBarHidden = false;
-
-void OnStatusBarVisibilityClicked(object? sender, EventArgs e)
-{
-    statusBarHidden = !statusBarHidden;
-    if (statusBarHidden)
-        Window?.HideStatusBar();
-    else
-        Window?.ShowStatusBar();
-    SafeAreaEdges = MainRoot.SafeAreaEdges = statusBarHidden
-        ? SafeAreaEdges.None
-        : SafeAreaEdges.Default;
-    StatusBarBtn.Text = statusBarHidden ? "Status Bar [Hidden]" : "Status Bar [Visible]";
-}
-
-void OnNavigationBarVisibilityClicked(object? sender, EventArgs e)
-{
-    navigationBarHidden = !navigationBarHidden;
-    if (navigationBarHidden)
-        Window?.HideNavigationBar();
-    else
-        Window?.ShowNavigationBar();
-    // Safe Area not affected by navigation bar visibility on Android, so we don't adjust it here.
-    NavigationBarBtn.Text = navigationBarHidden ? "Navigation Bar [Hidden]" : "Navigation Bar [Visible]";
-}
 ```
 
 ## Compatibility

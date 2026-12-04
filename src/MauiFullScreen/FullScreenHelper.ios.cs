@@ -23,19 +23,33 @@ public static partial class FullScreenHelper
 		UpdateStatusBarVisibility(window, false);
 	}
 
-	static void UpdateStatusBarVisibility(Window window, bool isFullscreen)
+	internal static bool GetIosFullScreen(Window window)
 	{
-		IsFullscreen = isFullscreen;
-
+		ArgumentNullException.ThrowIfNull(window);
 		if (window.Handler?.PlatformView is not UIWindow uiWindow)
 		{
-			return;
+			throw new InvalidOperationException("The window must have a native handler before querying full-screen state.");
+		}
+		if (uiWindow.RootViewController is null)
+		{
+			throw new InvalidOperationException("The window must have a root view controller before querying full-screen state.");
+		}
+
+		return uiWindow.RootViewController is FullScreenWrapperViewController { IsFullScreen: true };
+	}
+
+	static void UpdateStatusBarVisibility(Window window, bool isFullScreen)
+	{
+		ArgumentNullException.ThrowIfNull(window);
+		if (window.Handler?.PlatformView is not UIWindow uiWindow)
+		{
+			throw new InvalidOperationException("The window must have a native handler before changing full-screen state.");
 		}
 
 		// Si le RootViewController est déjà notre wrapper, on met à jour l'état
 		if (uiWindow.RootViewController is FullScreenWrapperViewController wrapper)
 		{
-			wrapper.IsFullScreen = isFullscreen;
+			wrapper.IsFullScreen = isFullScreen;
 		}
 		else if (uiWindow.RootViewController != null)
 		{
@@ -45,10 +59,16 @@ public static partial class FullScreenHelper
 			var originalRoot = uiWindow.RootViewController;
 			wrapper = new FullScreenWrapperViewController(originalRoot)
 			{
-				IsFullScreen = isFullscreen
+				IsFullScreen = isFullScreen
 			};
 			uiWindow.RootViewController = wrapper;
 		}
+		else
+		{
+			throw new InvalidOperationException("The window must have a root view controller before changing full-screen state.");
+		}
+
+		SetTrackedFullScreen(window, isFullScreen);
 	}
 
 	class FullScreenWrapperViewController : UIViewController

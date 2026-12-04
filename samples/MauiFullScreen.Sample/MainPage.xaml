@@ -2,13 +2,13 @@
 <ContentPage
     x:Class="MauiFullScreen.Sample.MainPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             xmlns:android="clr-namespace:Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific;assembly=Microsoft.Maui.Controls"
-             xmlns:droid="clr-namespace:CommunityToolkit.Maui.PlatformConfiguration.AndroidSpecific;assembly=CommunityToolkit.Maui"
-             xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:android="clr-namespace:Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific;assembly=Microsoft.Maui.Controls"
+    xmlns:droid="clr-namespace:CommunityToolkit.Maui.PlatformConfiguration.AndroidSpecific;assembly=CommunityToolkit.Maui"
+    xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
     droid:NavigationBar.Color="{AppThemeBinding Light={StaticResource White},
                                                 Dark={StaticResource OffBlack}}"
-             droid:NavigationBar.Style="Default">
+    droid:NavigationBar.Style="Default">
 
     <ContentPage.Behaviors>
         <toolkit:StatusBarBehavior StatusBarColor="{StaticResource Primary}" StatusBarStyle="Default" />
@@ -19,26 +19,33 @@
             <Grid>
                 <WebView 
                     x:Name="MainWebView"
-                     android:WebView.DisplayZoomControls="False"
-                     android:WebView.EnableZoomControls="True"
-                     HorizontalOptions="Fill"
+                    android:WebView.DisplayZoomControls="False"
+                    android:WebView.EnableZoomControls="True"
+                    HorizontalOptions="Fill"
                     Source="https://github.com/IgrisModz"
-                     VerticalOptions="Fill" />
+                    VerticalOptions="Fill" />
             </Grid>
         </RefreshView>
-        <VerticalStackLayout Grid.Row="1"
-                             VerticalOptions="End">
-            <Button x:Name="StatusBarBtn"
-                    Text="Status Bar [Visible]"
-                    SemanticProperties.Hint="Toggle StatusBar visibility on click"
-                    HorizontalOptions="Fill" />
-            <Button x:Name="NavigationBarBtn"
-                    Text="Navigation Bar [Visible]"
-                    SemanticProperties.Hint="Toggle NavigationBar visibility on click"
-                    HorizontalOptions="Fill" />
-            <Button x:Name="FullScreenBtn"
-                    SemanticProperties.Hint="Toggle fullscreen mode on click"
-                    HorizontalOptions="Fill" />
+        <VerticalStackLayout Grid.Row="1" VerticalOptions="End">
+            <Button
+                x:Name="StatusBarBtn"
+                HorizontalOptions="Fill"
+                IsVisible="{OnPlatform Default=False, Android=True}"
+                SemanticProperties.Hint="Toggle StatusBar visibility on click"
+                Text="Status Bar [Visible]" />
+            <Button
+                x:Name="NavigationBarBtn"
+                HorizontalOptions="Fill"
+                IsVisible="{OnPlatform Default=False, Android=True}"
+                SemanticProperties.Hint="Toggle NavigationBar visibility on click"
+                Text="Navigation Bar [Visible]" />
+            <Button x:Name="MaximizeBtn" IsVisible="{OnPlatform Default=False, WinUI=True}" Text="Maximize" />
+            <Button x:Name="MinimizeBtn" IsVisible="{OnPlatform Default=False, WinUI=True}" Text="Minimize" />
+            <Button x:Name="RestoreBtn" IsVisible="{OnPlatform Default=False, WinUI=True}" Text="Restore" />
+            <Button
+                x:Name="FullScreenBtn"
+                HorizontalOptions="Fill"
+                SemanticProperties.Hint="Toggle fullscreen mode on click" />
         </VerticalStackLayout>
     </Grid>
 

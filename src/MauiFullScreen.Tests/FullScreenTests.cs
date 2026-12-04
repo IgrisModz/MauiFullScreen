@@ -1,108 +1,80 @@
-﻿namespace MauiFullScreen.Tests;
+﻿using Microsoft.Maui.Controls;
 
-public partial class FullScreenTests : IDisposable
+namespace MauiFullScreen.Tests;
+
+public class FullScreenTests
 {
-	public FullScreenTests()
+	[Fact]
+	public void NullWindow_IsRejected()
 	{
-		ResetIsFullscreen();
+		Assert.Throws<ArgumentNullException>(() => FullScreenWindowExtensions.IsFullScreen(null!));
+		Assert.Throws<ArgumentNullException>(() => FullScreenHelper.ToggleFullScreen(null!));
+		Assert.Throws<ArgumentNullException>(() => FullScreenHelper.SetFullScreen(null!, true));
+		Assert.Throws<ArgumentNullException>(() => FullScreenHelper.EnableFullScreen(null!));
+		Assert.Throws<ArgumentNullException>(() => FullScreenHelper.DisableFullScreen(null!));
 	}
 
-	public void Dispose()
+#if WINDOWS
+	[Fact]
+	public void WindowCommands_RejectNull()
 	{
-		Dispose(true);
-		GC.SuppressFinalize(this);
+		Assert.Throws<ArgumentNullException>(() => WindowsWindowExtensions.Maximize(null!));
+		Assert.Throws<ArgumentNullException>(() => WindowsWindowExtensions.Minimize(null!));
+		Assert.Throws<ArgumentNullException>(() => WindowsWindowExtensions.Restore(null!));
+	}
+#endif
+
+	[Fact]
+	public void PlatformSpecificExtensions_AreNotAvailableOnOtherTargets()
+	{
+		var assembly = typeof(FullScreenHelper).Assembly;
+#if WINDOWS
+		Assert.NotNull(assembly.GetType("MauiFullScreen.WindowsWindowExtensions"));
+		Assert.Null(assembly.GetType("MauiFullScreen.AndroidSystemBarExtensions"));
+#else
+		Assert.Null(assembly.GetType("MauiFullScreen.WindowsWindowExtensions"));
+#if !ANDROID
+		Assert.Null(assembly.GetType("MauiFullScreen.AndroidSystemBarExtensions"));
+#endif
+#endif
 	}
 
-	protected virtual void Dispose(bool disposing)
-	{
-		if (disposing)
-		{
-			// Libération des ressources managées
-			ResetIsFullscreen();
-		}
-	}
+#if !WINDOWS && !ANDROID && !IOS && !MACCATALYST
 
-	static void ResetIsFullscreen()
+	[Fact]
+	public void FullScreenState_IsIndependentForEachWindow()
 	{
-		typeof(FullScreenHelper).GetProperty("IsFullscreen")?.SetValue(null, false);
+		var first = new Window();
+		var second = new Window();
+
+		Assert.False(first.IsFullScreen());
+		Assert.False(second.IsFullScreen());
+		first.EnableFullScreen();
+		Assert.True(first.IsFullScreen());
+		Assert.False(second.IsFullScreen());
+
+		second.ToggleFullScreen();
+		Assert.True(first.IsFullScreen());
+		Assert.True(second.IsFullScreen());
+
+		first.ToggleFullScreen();
+		Assert.False(first.IsFullScreen());
+		Assert.True(second.IsFullScreen());
+
+		second.SetFullScreen(false);
+		Assert.False(second.IsFullScreen());
 	}
 
 	[Fact]
-	public void DefaultIsFullscreenIsFalse()
+	public void RepeatedSetFullScreen_PreservesRequestedState()
 	{
-		// Act
-		var result = FullScreenHelper.IsFullscreen;
-
-		// Assert
-		Assert.False(result);
+		var window = new Window();
+		window.SetFullScreen(true);
+		window.SetFullScreen(true);
+		Assert.True(window.IsFullScreen());
+		window.SetFullScreen(false);
+		window.SetFullScreen(false);
+		Assert.False(window.IsFullScreen());
 	}
-
-	[Fact]
-	public void EnableFullScreen_SetsIsFullscreenToTrue()
-	{
-		// Act
-		FullScreenHelper.EnableFullScreen(null!);
-
-		// Assert
-		Assert.True(FullScreenHelper.IsFullscreen);
-	}
-
-	[Fact]
-	public void DisableFullScreen_SetsIsFullscreenToFalse()
-	{
-		// Arrange
-		FullScreenHelper.EnableFullScreen(null!); // Ensure it is true before disabling
-
-		// Act
-		FullScreenHelper.DisableFullScreen(null!);
-
-		// Assert
-		Assert.False(FullScreenHelper.IsFullscreen);
-	}
-
-	[Fact]
-	public void ToggleFullScreen_TogglesIsFullscreenState()
-	{
-		// Ensure initial state is false for this test
-		FullScreenHelper.DisableFullScreen(null!);
-		Assert.False(FullScreenHelper.IsFullscreen);
-
-		// Act - First toggle should to True
-		FullScreenHelper.ToggleFullScreen(null!);
-		var firstToggleState = FullScreenHelper.IsFullscreen;
-
-		// Act - Second toggle should back to False
-		FullScreenHelper.ToggleFullScreen(null!);
-		var secondToggleState = FullScreenHelper.IsFullscreen;
-
-		// Assert
-		Assert.True(firstToggleState);
-		Assert.False(secondToggleState);
-	}
-
-	[Fact]
-	public void SetFullScreen_True_SetsIsFullscreenToTrue()
-	{
-		// Arrange
-		ResetIsFullscreen(); // Ensure it is false before enabling
-
-		// Act
-		FullScreenHelper.SetFullScreen(null!, true);
-
-		// Assert
-		Assert.True(FullScreenHelper.IsFullscreen);
-	}
-
-	[Fact]
-	public void SetFullScreen_False_SetsIsFullscreenToFalse()
-	{
-		// Arrange
-		FullScreenHelper.EnableFullScreen(null!); // Ensure it is true before disabling
-
-		// Act
-		FullScreenHelper.SetFullScreen(null!, false);
-
-		// Assert
-		Assert.False(FullScreenHelper.IsFullscreen);
-	}
+#endif
 }

@@ -1,64 +1,84 @@
+using System.Runtime.CompilerServices;
 using Microsoft.UI.Windowing;
 using Window = Microsoft.Maui.Controls.Window;
+using NativeWindow = Microsoft.UI.Xaml.Window;
 
 namespace MauiFullScreen;
 
 public static partial class FullScreenHelper
 {
-    static readonly Dictionary<Window, bool> wasMaximizedMap = [];
+	static readonly ConditionalWeakTable<NativeWindow, PreviousPresenter> previousPresenters = [];
 
-    static OverlappedPresenter? GetPresenter(Window window) =>
-        (window?.Handler?.PlatformView as Microsoft.UI.Xaml.Window)?.AppWindow?.Presenter as OverlappedPresenter;
+	sealed record PreviousPresenter(AppWindowPresenter Presenter, OverlappedPresenterState? State);
 
 	/// <summary>
-	/// Enables full-screen mode for the specified window, removing window borders and the title bar.
+	/// Enables the native full-screen presenter for the specified window.
 	/// </summary>
-	/// <remarks>If the window is currently maximized, it is first restored before entering full-screen mode. The
-	/// previous maximized state is tracked and can be used to restore the window later if needed.</remarks>
+	/// <remarks>The current presenter and window state are saved so they can be restored when exiting full screen.</remarks>
 	/// <param name="window">The window to be displayed in full-screen mode. Cannot be null.</param>
-    public static void EnableFullScreen(this Window window)
-    {
-        IsFullscreen = true;
+	public static void EnableFullScreen(this Window window)
+	{
+		ArgumentNullException.ThrowIfNull(window);
+		if (window.Handler?.PlatformView is not NativeWindow nativeWindow)
+		{
+			throw new InvalidOperationException("The window must have a native handler before entering full screen.");
+		}
 
-        if (GetPresenter(window) is { } presenter)
-        {
-            var isMaximized = presenter.State == OverlappedPresenterState.Maximized;
-            wasMaximizedMap[window] = isMaximized;
+		var appWindow = nativeWindow.AppWindow;
+		if (appWindow.Presenter.Kind != AppWindowPresenterKind.FullScreen)
+		{
+			var presenter = appWindow.Presenter;
+			var previous = new PreviousPresenter(presenter, (presenter as OverlappedPresenter)?.State);
+			appWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+			previousPresenters.Remove(nativeWindow);
+			previousPresenters.Add(nativeWindow, previous);
+		}
 
-            if (isMaximized)
-            {
-                presenter.Restore();
-            }
-
-            presenter.SetBorderAndTitleBar(false, false);
-            presenter.Maximize();
-        }
-    }
+		SetTrackedFullScreen(window, true);
+	}
 
 	/// <summary>
-	/// Restores the specified window from full screen mode, re-enabling its border and title bar.
+	/// Exits full-screen mode and restores the previous presenter and window state.
 	/// </summary>
-	/// <remarks>If the window was maximized before entering full screen, it will be maximized after restoration;
-	/// otherwise, it will be restored to its previous size and position.</remarks>
+	/// <remarks>If no presenter was saved by this helper, the default presenter is applied instead.</remarks>
 	/// <param name="window">The window instance to restore from full screen mode. Cannot be null.</param>
-    public static void DisableFullScreen(this Window window)
-    {
-        IsFullscreen = false;
+	public static void DisableFullScreen(this Window window)
+	{
+		ArgumentNullException.ThrowIfNull(window);
+		if (window.Handler?.PlatformView is not NativeWindow nativeWindow)
+		{
+			throw new InvalidOperationException("The window must have a native handler before exiting full screen.");
+		}
 
-        if (GetPresenter(window) is { } presenter)
-        {
-            presenter.SetBorderAndTitleBar(true, true);
-            
-            if (wasMaximizedMap.TryGetValue(window, out bool wasMaximized) && wasMaximized)
-            {
-                presenter.Maximize();
-            }
-            else
-            {
-                presenter.Restore();
-            }
+		var appWindow = nativeWindow.AppWindow;
+		if (appWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen)
+		{
+			if (previousPresenters.TryGetValue(nativeWindow, out var previous))
+			{
+				appWindow.SetPresenter(previous.Presenter);
+				if (previous.Presenter is OverlappedPresenter presenter)
+				{
+					switch (previous.State)
+					{
+						case OverlappedPresenterState.Maximized:
+							presenter.Maximize();
+							break;
+						case OverlappedPresenterState.Minimized:
+							presenter.Minimize();
+							break;
+						case OverlappedPresenterState.Restored:
+							presenter.Restore();
+							break;
+					}
+				}
+			}
+			else
+			{
+				appWindow.SetPresenter(AppWindowPresenterKind.Default);
+			}
+		}
 
-            wasMaximizedMap.Remove(window);
-        }
-    }
+		previousPresenters.Remove(nativeWindow);
+		SetTrackedFullScreen(window, false);
+	}
 }

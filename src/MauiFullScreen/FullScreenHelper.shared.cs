@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Window = Microsoft.Maui.Controls.Window;
 
 namespace MauiFullScreen;
@@ -10,10 +11,28 @@ namespace MauiFullScreen;
 /// transitions.</remarks>
 public static partial class FullScreenHelper
 {
+	sealed class WindowState
+	{
+		public bool IsFullScreen { get; set; }
+	}
+
+	static readonly ConditionalWeakTable<Window, WindowState> windowStates = [];
+	static bool lastFullScreenState;
+
 	/// <summary>
-	/// Gets a value indicating whether the application is currently in fullscreen mode.
+	/// Gets the last full-screen state set or observed by this helper, regardless of the window.
 	/// </summary>
-	public static bool IsFullscreen { get; private set; }
+	[Obsolete("Use window.IsFullScreen() to query a specific window.")]
+	public static bool IsFullScreen => lastFullScreenState;
+
+	internal static bool GetTrackedFullScreen(Window window) =>
+		windowStates.TryGetValue(window, out var state) && state.IsFullScreen;
+
+	static void SetTrackedFullScreen(Window window, bool isFullScreen)
+	{
+		windowStates.GetOrCreateValue(window).IsFullScreen = isFullScreen;
+		lastFullScreenState = isFullScreen;
+	}
 
 	/// <summary>
 	/// Toggles the specified window between full screen and windowed mode.
@@ -24,7 +43,8 @@ public static partial class FullScreenHelper
 	/// <param name="window">The window instance to toggle between full screen and windowed mode. Cannot be null.</param>
 	public static void ToggleFullScreen(this Window window)
 	{
-		if (IsFullscreen)
+		ArgumentNullException.ThrowIfNull(window);
+		if (window.IsFullScreen())
 		{
 			DisableFullScreen(window);
 		}
@@ -41,6 +61,7 @@ public static partial class FullScreenHelper
 	/// <param name="enable">true to enable full-screen mode; false to exit full-screen mode.</param>
 	public static void SetFullScreen(this Window window, bool enable)
 	{
+		ArgumentNullException.ThrowIfNull(window);
 		if (enable)
 		{
 			EnableFullScreen(window);
@@ -51,26 +72,37 @@ public static partial class FullScreenHelper
 		}
 	}
 
-#if !ANDROID
-	/// <summary>
-	/// Hides the status bar (implemented on Android).
-	/// </summary>
-	public static void HideStatusBar(this Window window) { }
+}
 
+/// <summary>
+/// Provides per-window full-screen state queries.
+/// </summary>
+public static class FullScreenWindowExtensions
+{
 	/// <summary>
-	/// Shows the status bar (implemented on Android).
+	/// Returns the full-screen state for the specified window.
 	/// </summary>
-	public static void ShowStatusBar(this Window window) { }
+	/// <remarks>On Windows and Mac Catalyst this queries the native state. On Mac Catalyst a pending transition reports its target. Other platforms report the state last applied by this helper.</remarks>
+	/// <param name="window">The window to query.</param>
+	/// <returns>Whether the window is in full-screen mode.</returns>
+	public static bool IsFullScreen(this Window window)
+	{
+		ArgumentNullException.ThrowIfNull(window);
+#if WINDOWS
+		if (window.Handler?.PlatformView is not Microsoft.UI.Xaml.Window nativeWindow)
+		{
+			throw new InvalidOperationException("The window must have a native handler before querying full-screen state.");
+		}
 
-	/// <summary>
-	/// Hides the navigation bar (implemented on Android).
-	/// </summary>
-	public static void HideNavigationBar(this Window window) { }
-
-	/// <summary>
-	/// Shows the navigation bar (implemented on Android).
-	/// </summary>
-	public static void ShowNavigationBar(this Window window) { }
+		return nativeWindow.AppWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen;
+#elif MACCATALYST
+		return FullScreenHelper.GetMacFullScreen(window);
+#elif ANDROID
+		return FullScreenHelper.GetAndroidFullScreen(window);
+#elif IOS
+		return FullScreenHelper.GetIosFullScreen(window);
+#else
+		return FullScreenHelper.GetTrackedFullScreen(window);
 #endif
-
+	}
 }
