@@ -21,7 +21,6 @@ env:
     DOTNET_SDK_VERSIONS: |
         10.0.x
         11.0.x
-    MAUI_XCODE_VERSION: '27.0'
 
 jobs:
     build_maui:
@@ -30,16 +29,14 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                os: [ windows-latest, macos-26 ]
+                os: [ windows-latest, xcode-27 ]
         steps:
             -   name: Checkout code
                 uses: actions/checkout@v6
 
-            -   name: Set Xcode version
+            -   name: Display Xcode version
                 if: runner.os == 'macOS'
-                uses: maxim-lobanov/setup-xcode@v1
-                with:
-                    xcode-version: ${{ env.MAUI_XCODE_VERSION }}
+                run: xcodebuild -version
 
             -   name: Install .NET SDKs
                 uses: actions/setup-dotnet@v5
