@@ -49,8 +49,11 @@ jobs:
                     distribution: microsoft
                     java-version: '21'
 
-            -   name: Install .NET MAUI workload
-                run: dotnet workload install maui --skip-manifest-update
+            -   name: Restore library workloads
+                run: dotnet workload restore src/MauiFullScreen/MauiFullScreen.csproj --skip-manifest-update
+
+            -   name: Restore sample workloads
+                run: dotnet workload restore samples/MauiFullScreen.Sample/MauiFullScreen.Sample.csproj --skip-manifest-update
 
             -   name: Display .NET information
                 run: dotnet --info
@@ -79,8 +82,8 @@ jobs:
                     distribution: microsoft
                     java-version: '21'
 
-            -   name: Install .NET MAUI workload
-                run: dotnet workload install maui --skip-manifest-update
+            -   name: Restore test workloads
+                run: dotnet workload restore src/MauiFullScreen.Tests/MauiFullScreen.Tests.csproj --skip-manifest-update
 
             -   name: Run tests
                 run: dotnet test src/MauiFullScreen.Tests/MauiFullScreen.Tests.csproj --configuration Release --framework net11.0-windows10.0.19041.0
@@ -107,8 +110,8 @@ jobs:
                     distribution: microsoft
                     java-version: '21'
 
-            -   name: Install .NET MAUI workload
-                run: dotnet workload install maui --skip-manifest-update
+            -   name: Restore library workloads
+                run: dotnet workload restore src/MauiFullScreen/MauiFullScreen.csproj --skip-manifest-update
 
             -   name: Validate tag and pack library
                 shell: pwsh
