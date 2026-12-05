@@ -39,7 +39,7 @@
     <Description>Full screen helper for .NET MAUI applications</Description>
     <PackageIcon>icon.png</PackageIcon>
     <Product>$(AssemblyName) ($(TargetFramework))</Product>
-    <Version>1.1.0</Version>
+    <Version>2.0.0</Version>
     <PackageVersion>$(Version)$(VersionSuffix)</PackageVersion>
     <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
     <PackageTags>dotnet,maui,fullscreen,status,statusbar,navigation,navigationbar,igrismodz,android,ios,maccatalyst,macos,macios,windows</PackageTags>
@@ -53,6 +53,7 @@
 
   <ItemGroup>
     <None Include="..\..\build\nuget.png" PackagePath="icon.png" Pack="true" />
+    <None Include="..\..\README.md" PackagePath="README.md" Pack="true" />
     <None Include="ReadMe.txt" pack="true" PackagePath="." />
   </ItemGroup>
 
